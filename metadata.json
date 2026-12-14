@@ -1,0 +1,6 @@
+{
+  "name": "Luma Marketing",
+  "description": "Agencia de marketing digital para pequeñas y medianas empresas. Tráfico pago, redes sociales, contenido y branding con estrategia, creatividad y propósito.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
