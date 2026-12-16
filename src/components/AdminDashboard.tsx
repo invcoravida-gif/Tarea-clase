@@ -1,5 +1,6 @@
 import {
   BarChart3,
+  CreditCard,
   Download,
   FileText,
   FolderKanban,
@@ -15,6 +16,7 @@ import type {
   AdminOverviewPayload,
   BlogPost,
   LeadStatus,
+  PolarCheckoutLinks,
   PortfolioCase,
   ServiceRevenueMetric,
   UserPublic,
@@ -27,7 +29,7 @@ interface AdminDashboardProps {
   onPublicContentChanged: () => void;
 }
 
-type AdminTab = 'reportes' | 'leads' | 'blog' | 'portafolio' | 'usuarios';
+type AdminTab = 'reportes' | 'leads' | 'pagos' | 'blog' | 'portafolio' | 'usuarios';
 
 const LEAD_STATUS_LABEL: Record<LeadStatus, string> = {
   nuevo: 'Nuevo',
@@ -75,6 +77,11 @@ export function AdminDashboard({
   const [whatsappInput, setWhatsappInput] = useState('');
   const [emailInput, setEmailInput] = useState('');
   const [phoneInput, setPhoneInput] = useState('');
+  const [polarLinks, setPolarLinks] = useState<PolarCheckoutLinks>({
+    'pkg-sprint-90': '',
+    'pkg-fee-continuo': '',
+    'pkg-branding-puntual': '',
+  });
 
   const loadOverview = async () => {
     setLoading(true);
@@ -86,6 +93,7 @@ export function AdminDashboard({
       setWhatsappInput(overview.settings.whatsappNumber);
       setEmailInput(overview.settings.contactEmail);
       setPhoneInput(overview.settings.contactPhone);
+      setPolarLinks(overview.settings.polarCheckoutLinks);
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Error cargando datos del panel.');
     } finally {
@@ -270,10 +278,11 @@ export function AdminDashboard({
         whatsappNumber: whatsappInput,
         contactEmail: emailInput,
         contactPhone: phoneInput,
+        polarCheckoutLinks: polarLinks,
       });
       setData((prev) => (prev ? { ...prev, settings } : prev));
       onPublicContentChanged();
-      flashSuccess('Configuración de contacto y WhatsApp guardada.');
+      flashSuccess('Configuración guardada correctamente.');
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Error guardando configuración.');
     }
@@ -354,6 +363,7 @@ export function AdminDashboard({
           [
             { id: 'reportes', label: 'Reportes y Métricas', icon: BarChart3 },
             { id: 'leads', label: `Leads (${data.leads.length})`, icon: Users },
+            { id: 'pagos', label: `Pagos Polar (${data.orders.length})`, icon: CreditCard },
             { id: 'blog', label: `Blog (${data.posts.length})`, icon: FileText },
             { id: 'portafolio', label: `Portafolio (${data.cases.length})`, icon: FolderKanban },
             { id: 'usuarios', label: 'Usuarios y WhatsApp', icon: Settings },
@@ -663,6 +673,155 @@ export function AdminDashboard({
               ))}
             </div>
           )}
+        </div>
+      )}
+
+      {/* TAB 2B: PAGOS POLAR */}
+      {tab === 'pagos' && (
+        <div className="mt-6 grid grid-cols-1 gap-6 lg:grid-cols-12">
+          <div className="rounded-xl border border-[#2B2B2B]/10 bg-white p-6 lg:col-span-7">
+            <h2 className="text-lg font-bold text-[#17545E]">Órdenes y pagos en Polar</h2>
+            <p className="mt-1 text-xs text-[#2B2B2B]/65">
+              Registro de sesiones generadas y pagos confirmados mediante API o webhook.
+            </p>
+
+            {data.orders.length === 0 ? (
+              <div className="mt-5 rounded-xl bg-[#F3EFE7] p-6 text-sm text-[#2B2B2B]/80">
+                Aún no se han generado pagos desde los planes. Cuando un cliente haga clic en
+                &ldquo;Contratar y pagar con Polar&rdquo;, aparecerá aquí su estado.
+              </div>
+            ) : (
+              <div className="mt-4 overflow-x-auto rounded-lg border border-[#2B2B2B]/10">
+                <table className="w-full border-collapse text-left text-sm">
+                  <thead>
+                    <tr className="bg-[#17545E] text-white">
+                      <th className="px-3.5 py-2.5 font-semibold">Plan</th>
+                      <th className="px-3.5 py-2.5 font-semibold">Cliente</th>
+                      <th className="px-3.5 py-2.5 text-right font-semibold">Monto</th>
+                      <th className="px-3.5 py-2.5 font-semibold">Estado</th>
+                      <th className="px-3.5 py-2.5 font-semibold">Fecha</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {data.orders.map((ord, idx) => (
+                      <tr key={ord.id} className={idx % 2 === 1 ? 'bg-[#F3EFE7]' : 'bg-white'}>
+                        <td className="px-3.5 py-2.5 font-medium text-[#17545E]">
+                          {ord.packageName}
+                        </td>
+                        <td className="px-3.5 py-2.5 text-xs text-[#2B2B2B]/80">
+                          {ord.customerEmail || ord.customerName || 'Invitado'}
+                        </td>
+                        <td className="px-3.5 py-2.5 text-right font-mono text-xs tabular-nums">
+                          {ord.amountCents > 0
+                            ? `${ord.currency} ${(ord.amountCents / 100).toFixed(2)}`
+                            : '—'}
+                        </td>
+                        <td className="px-3.5 py-2.5 text-xs font-semibold">
+                          <span
+                            className={
+                              ord.status === 'paid'
+                                ? 'text-[#17545E]'
+                                : ord.status === 'failed'
+                                  ? 'text-[#C2553D]'
+                                  : 'text-[#E0812F]'
+                            }
+                          >
+                            {ord.status === 'paid'
+                              ? 'Pagado'
+                              : ord.status === 'failed'
+                                ? 'Fallido'
+                                : 'Pendiente'}
+                          </span>
+                        </td>
+                        <td className="px-3.5 py-2.5 text-xs text-[#2B2B2B]/65 tabular-nums">
+                          {ord.createdAt.slice(0, 10)}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+
+          <form
+            onSubmit={handleSaveSettings}
+            className="rounded-xl border border-[#2B2B2B]/10 bg-white p-6 lg:col-span-5"
+          >
+            <h2 className="text-lg font-bold text-[#17545E]">Checkout Links de Polar</h2>
+            <p className="mt-1 text-xs leading-relaxed text-[#2B2B2B]/70">
+              Pega los Checkout Links públicos creados en Polar (<span className="font-mono">https://buy.polar.sh/...</span>) para habilitar los botones de inmediato, o configura{' '}
+              <span className="font-mono">POLAR_ACCESS_TOKEN</span> y los IDs de producto en Secrets.
+            </p>
+
+            <div className="mt-4 rounded-lg bg-[#F3EFE7] px-3.5 py-2.5 text-xs text-[#2B2B2B]">
+              <p>
+                API Polar en servidor:{' '}
+                <strong className="text-[#17545E]">
+                  {data.polarServerStatus.apiConfigured
+                    ? `Activa (${data.polarServerStatus.serverMode})`
+                    : 'Pendiente en Secrets'}
+                </strong>
+              </p>
+              <p className="mt-0.5">
+                Webhook firmado:{' '}
+                <strong className="text-[#17545E]">
+                  {data.polarServerStatus.webhookConfigured ? 'Activo' : 'Pendiente en Secrets'}
+                </strong>
+              </p>
+            </div>
+
+            <div className="mt-4 space-y-3">
+              <div>
+                <label className="block text-xs font-semibold text-[#17545E]">
+                  Aceleración Inicial 90 Días
+                </label>
+                <input
+                  type="url"
+                  placeholder="https://buy.polar.sh/..."
+                  value={polarLinks['pkg-sprint-90']}
+                  onChange={(e) =>
+                    setPolarLinks((prev) => ({ ...prev, 'pkg-sprint-90': e.target.value }))
+                  }
+                  className="mt-1 w-full rounded-lg border border-[#2B2B2B]/20 px-3 py-2 text-xs font-mono"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-[#17545E]">
+                  Fee Mensual de Crecimiento
+                </label>
+                <input
+                  type="url"
+                  placeholder="https://buy.polar.sh/..."
+                  value={polarLinks['pkg-fee-continuo']}
+                  onChange={(e) =>
+                    setPolarLinks((prev) => ({ ...prev, 'pkg-fee-continuo': e.target.value }))
+                  }
+                  className="mt-1 w-full rounded-lg border border-[#2B2B2B]/20 px-3 py-2 text-xs font-mono"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-[#17545E]">
+                  Proyecto Puntual de Branding
+                </label>
+                <input
+                  type="url"
+                  placeholder="https://buy.polar.sh/..."
+                  value={polarLinks['pkg-branding-puntual']}
+                  onChange={(e) =>
+                    setPolarLinks((prev) => ({ ...prev, 'pkg-branding-puntual': e.target.value }))
+                  }
+                  className="mt-1 w-full rounded-lg border border-[#2B2B2B]/20 px-3 py-2 text-xs font-mono"
+                />
+              </div>
+              <button
+                type="submit"
+                className="w-full cursor-pointer rounded-lg bg-[#E0812F] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#c97024]"
+              >
+                Guardar enlaces de Polar
+              </button>
+            </div>
+          </form>
         </div>
       )}
 

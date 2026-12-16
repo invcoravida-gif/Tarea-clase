@@ -16,7 +16,17 @@ import {
   type SessionPayload,
 } from './server/security.ts';
 import { isValidRole, readStore, toPublicUser, updateStore } from './server/store.ts';
-import type { ChatTurn, LeadStatus } from './src/types.ts';
+import {
+  createPolarCheckoutSession,
+  fetchPolarCheckoutStatus,
+  getPolarAccessToken,
+  getPolarProductId,
+  isPolarPackageId,
+  LUMA_POLAR_PACKAGES,
+  sanitizePolarCheckoutUrl,
+  verifyPolarWebhookSignature,
+} from './server/polar.ts';
+import type { ChatTurn, LeadStatus, PolarPackageId } from './src/types.ts';
 
 dotenv.config();
 
@@ -55,6 +65,118 @@ function requireAdmin(req: AuthenticatedRequest, res: Response, next: NextFuncti
 async function startServer(): Promise<void> {
   const app = express();
   app.set('trust proxy', 1);
+
+  // Polar Webhook MUST receive raw body before express.json() parses it
+  app.post(
+    '/api/webhooks/polar',
+    express.raw({ type: 'application/json', limit: '1mb' }),
+    async (req: Request, res: Response) => {
+      try {
+        const webhookSecret = process.env.POLAR_WEBHOOK_SECRET?.trim();
+        if (!webhookSecret) {
+          res.status(503).json({ error: 'POLAR_WEBHOOK_SECRET no configurado en el servidor.' });
+          return;
+        }
+
+        const rawBody = Buffer.isBuffer(req.body)
+          ? req.body
+          : Buffer.from(typeof req.body === 'string' ? req.body : JSON.stringify(req.body ?? {}));
+
+        const valid = verifyPolarWebhookSignature(
+          rawBody,
+          {
+            webhookId: req.header('webhook-id') ?? '',
+            webhookTimestamp: req.header('webhook-timestamp') ?? '',
+            webhookSignature: req.header('webhook-signature') ?? '',
+          },
+          webhookSecret,
+        );
+
+        if (!valid) {
+          res.status(403).json({ error: 'Firma de webhook inválida.' });
+          return;
+        }
+
+        const event = JSON.parse(rawBody.toString('utf8')) as {
+          type?: string;
+          data?: {
+            id?: string;
+            checkout_id?: string;
+            amount?: number;
+            total_amount?: number;
+            currency?: string;
+            customer?: { email?: string; name?: string };
+            customer_email?: string;
+            customer_name?: string;
+            metadata?: Record<string, unknown>;
+          };
+        };
+
+        const evtType = event.type ?? '';
+        const d = event.data ?? {};
+        const checkoutId = d.checkout_id || d.id || `evt-${Date.now()}`;
+
+        if (
+          evtType === 'order.paid' ||
+          evtType === 'order.created' ||
+          evtType === 'checkout.updated' ||
+          evtType === 'subscription.active'
+        ) {
+          const isPaid = evtType === 'order.paid' || evtType === 'subscription.active';
+          const pkgId =
+            typeof d.metadata?.packageId === 'string' ? d.metadata.packageId : 'pkg-sprint-90';
+          const pkgName =
+            typeof d.metadata?.packageName === 'string'
+              ? d.metadata.packageName
+              : isPolarPackageId(pkgId)
+                ? LUMA_POLAR_PACKAGES[pkgId].name
+                : 'Plan Luma Marketing';
+
+          await updateStore((draft) => {
+            const existing = draft.orders.find((o) => o.checkoutId === checkoutId);
+            const nowIso = new Date().toISOString();
+            const amount =
+              typeof d.total_amount === 'number'
+                ? d.total_amount
+                : typeof d.amount === 'number'
+                  ? d.amount
+                  : (existing?.amountCents ?? 0);
+            const email = d.customer?.email || d.customer_email || existing?.customerEmail || '';
+            const name = d.customer?.name || d.customer_name || existing?.customerName || '';
+
+            if (existing) {
+              if (isPaid) existing.status = 'paid';
+              if (amount > 0) existing.amountCents = amount;
+              if (email) existing.customerEmail = email;
+              if (name) existing.customerName = name;
+              existing.updatedAt = nowIso;
+            } else {
+              draft.orders.unshift({
+                id: `ord-${crypto.randomUUID()}`,
+                checkoutId,
+                packageId: pkgId,
+                packageName: pkgName,
+                customerEmail: email,
+                customerName: name,
+                amountCents: amount,
+                currency: (d.currency || 'USD').toUpperCase(),
+                status: isPaid ? 'paid' : 'pending',
+                source: 'webhook',
+                createdAt: nowIso,
+                updatedAt: nowIso,
+              });
+            }
+          });
+        }
+
+        res.status(202).json({ received: true });
+      } catch (error) {
+        console.error('Polar webhook error:', error);
+        res.status(400).json({ error: 'No se pudo procesar el evento webhook.' });
+      }
+    },
+  );
+
   app.use(express.json({ limit: '1mb' }));
 
   app.use((_req, res, next) => {
@@ -72,15 +194,187 @@ async function startServer(): Promise<void> {
   app.get('/api/content', async (_req, res) => {
     try {
       const store = await readStore();
+      const hasApiToken = Boolean(getPolarAccessToken());
+      const links = store.settings.polarCheckoutLinks;
+      const polarPackageReady: Record<PolarPackageId, boolean> = {
+        'pkg-sprint-90':
+          (hasApiToken && Boolean(getPolarProductId('pkg-sprint-90'))) ||
+          Boolean(links['pkg-sprint-90']),
+        'pkg-fee-continuo':
+          (hasApiToken && Boolean(getPolarProductId('pkg-fee-continuo'))) ||
+          Boolean(links['pkg-fee-continuo']),
+        'pkg-branding-puntual':
+          (hasApiToken && Boolean(getPolarProductId('pkg-branding-puntual'))) ||
+          Boolean(links['pkg-branding-puntual']),
+      };
+
       res.json({
         posts: store.posts.filter((p) => p.published),
         cases: store.cases,
         analytics: store.analytics,
         settings: store.settings,
+        polarPackageReady,
       });
     } catch (error) {
       console.error('Error loading public content:', error);
       res.status(500).json({ error: 'No pudimos cargar el contenido del sitio.' });
+    }
+  });
+
+  // Create Polar Checkout URL (server-side API session OR configured public Checkout Link)
+  app.post('/api/payments/polar/checkout', async (req, res) => {
+    try {
+      const packageId = req.body?.packageId;
+      if (!isPolarPackageId(packageId)) {
+        res.status(400).json({ error: 'Plan seleccionado no válido.' });
+        return;
+      }
+
+      const customerName = sanitizePlainText(req.body?.customerName, 120);
+      const rawEmail = sanitizePlainText(req.body?.customerEmail, 160).toLowerCase();
+      const customerEmail = rawEmail && isValidEmail(rawEmail) ? rawEmail : '';
+
+      const store = await readStore();
+      const hasApiToken = Boolean(getPolarAccessToken());
+      const productId = getPolarProductId(packageId);
+
+      if (hasApiToken && productId) {
+        const baseOrigin =
+          process.env.APP_URL?.trim().replace(/\/+$/, '') ||
+          `${req.protocol}://${req.get('host') || 'localhost:3000'}`;
+        const successUrl = `${baseOrigin}/?pago=exitoso&checkout_id={CHECKOUT_ID}`;
+
+        const session = await createPolarCheckoutSession({
+          packageId,
+          customerEmail: customerEmail || undefined,
+          customerName: customerName || undefined,
+          successUrl,
+        });
+
+        const nowIso = new Date().toISOString();
+        await updateStore((draft) => {
+          draft.orders.unshift({
+            id: `ord-${crypto.randomUUID()}`,
+            checkoutId: session.checkoutId,
+            packageId,
+            packageName: LUMA_POLAR_PACKAGES[packageId].name,
+            customerEmail,
+            customerName,
+            amountCents: session.amountCents,
+            currency: session.currency,
+            status: 'pending',
+            source: 'api',
+            createdAt: nowIso,
+            updatedAt: nowIso,
+          });
+        });
+
+        res.json({
+          mode: 'api',
+          checkoutId: session.checkoutId,
+          checkoutUrl: session.checkoutUrl,
+        });
+        return;
+      }
+
+      const fallbackLink = sanitizePolarCheckoutUrl(store.settings.polarCheckoutLinks[packageId]);
+      if (fallbackLink) {
+        const nowIso = new Date().toISOString();
+        await updateStore((draft) => {
+          draft.orders.unshift({
+            id: `ord-${crypto.randomUUID()}`,
+            checkoutId: `lnk-${crypto.randomUUID().slice(0, 12)}`,
+            packageId,
+            packageName: LUMA_POLAR_PACKAGES[packageId].name,
+            customerEmail,
+            customerName,
+            amountCents: 0,
+            currency: 'USD',
+            status: 'pending',
+            source: 'link',
+            createdAt: nowIso,
+            updatedAt: nowIso,
+          });
+        });
+
+        res.json({
+          mode: 'link',
+          checkoutUrl: fallbackLink,
+        });
+        return;
+      }
+
+      res.status(422).json({
+        error:
+          'Este plan aún no tiene un Checkout Link o Producto de Polar conectado. Configúralo en Panel Admin → Pagos Polar o agrega POLAR_ACCESS_TOKEN y el ID del producto en Secrets.',
+      });
+    } catch (error) {
+      console.error('Polar checkout route error:', error);
+      res.status(500).json({
+        error:
+          error instanceof Error
+            ? error.message
+            : 'No pudimos iniciar el checkout en Polar.',
+      });
+    }
+  });
+
+  // Verify Polar Checkout return status
+  app.get('/api/payments/polar/status', async (req, res) => {
+    try {
+      const checkoutId = sanitizePlainText(req.query?.checkout_id, 120);
+      if (!checkoutId || !/^[a-zA-Z0-9_-]{8,120}$/.test(checkoutId)) {
+        res.status(400).json({ error: 'Identificador de pago no válido.' });
+        return;
+      }
+
+      const token = getPolarAccessToken();
+      if (token) {
+        const remote = await fetchPolarCheckoutStatus(checkoutId);
+        const mappedStatus =
+          remote.status === 'succeeded' || remote.status === 'confirmed'
+            ? 'paid'
+            : remote.status === 'failed' || remote.status === 'expired'
+              ? 'failed'
+              : 'pending';
+
+        await updateStore((draft) => {
+          const existing = draft.orders.find((o) => o.checkoutId === checkoutId);
+          if (existing) {
+            existing.status = mappedStatus;
+            if (remote.amountCents > 0) existing.amountCents = remote.amountCents;
+            if (remote.customerEmail) existing.customerEmail = remote.customerEmail;
+            if (remote.customerName) existing.customerName = remote.customerName;
+            existing.updatedAt = new Date().toISOString();
+          }
+        });
+
+        res.json({
+          status: mappedStatus,
+          rawStatus: remote.status,
+          amountCents: remote.amountCents,
+          currency: remote.currency,
+          customerEmail: remote.customerEmail,
+        });
+        return;
+      }
+
+      const store = await readStore();
+      const localOrder = store.orders.find((o) => o.checkoutId === checkoutId);
+      if (localOrder) {
+        res.json({
+          status: localOrder.status,
+          amountCents: localOrder.amountCents,
+          currency: localOrder.currency,
+          customerEmail: localOrder.customerEmail,
+        });
+        return;
+      }
+
+      res.json({ status: 'pending' });
+    } catch (error) {
+      console.error('Polar status verification error:', error);
+      res.status(500).json({ error: 'No pudimos verificar el estado del pago.' });
     }
   });
 
@@ -438,8 +732,14 @@ async function startServer(): Promise<void> {
         posts: store.posts,
         cases: store.cases,
         users: store.users.map(toPublicUser),
+        orders: store.orders,
         analytics: store.analytics,
         settings: store.settings,
+        polarServerStatus: {
+          apiConfigured: Boolean(getPolarAccessToken()),
+          webhookConfigured: Boolean(process.env.POLAR_WEBHOOK_SECRET?.trim()),
+          serverMode: process.env.POLAR_SERVER?.trim().toLowerCase() === 'sandbox' ? 'sandbox' : 'production',
+        },
         chatInteractionsCount: store.chatInteractionsCount,
       });
     } catch (error) {
@@ -709,22 +1009,47 @@ async function startServer(): Promise<void> {
     }
   });
 
-  // Update Agency Settings (WhatsApp, contact details)
+  // Update Agency Settings (WhatsApp, contact details, public Polar Checkout Links)
   app.put('/api/admin/settings', requireAuth, requireAdmin, async (req, res) => {
     try {
       const whatsappNumber = sanitizePlainText(req.body?.whatsappNumber, 24).replace(/[^\d]/g, '');
       const contactEmail = sanitizePlainText(req.body?.contactEmail, 160);
       const contactPhone = sanitizePlainText(req.body?.contactPhone, 40);
+      const incomingLinks = req.body?.polarCheckoutLinks;
 
       if (contactEmail && !isValidEmail(contactEmail)) {
         res.status(400).json({ error: 'Correo de contacto no válido.' });
         return;
       }
 
+      if (incomingLinks && typeof incomingLinks === 'object') {
+        for (const key of ['pkg-sprint-90', 'pkg-fee-continuo', 'pkg-branding-puntual'] as const) {
+          const rawVal = (incomingLinks as Record<string, unknown>)[key];
+          if (typeof rawVal === 'string' && rawVal.trim().length > 0) {
+            const clean = sanitizePolarCheckoutUrl(rawVal);
+            if (!clean) {
+              res.status(400).json({
+                error:
+                  'Cada enlace de Polar debe ser una URL HTTPS válida de polar.sh (ej. https://buy.polar.sh/...).',
+              });
+              return;
+            }
+          }
+        }
+      }
+
       const updated = await updateStore((draft) => {
         if (req.body?.whatsappNumber !== undefined) draft.settings.whatsappNumber = whatsappNumber;
         if (contactEmail) draft.settings.contactEmail = contactEmail;
         if (contactPhone) draft.settings.contactPhone = contactPhone;
+        if (incomingLinks && typeof incomingLinks === 'object') {
+          for (const key of ['pkg-sprint-90', 'pkg-fee-continuo', 'pkg-branding-puntual'] as const) {
+            const rawVal = (incomingLinks as Record<string, unknown>)[key];
+            if (typeof rawVal === 'string') {
+              draft.settings.polarCheckoutLinks[key] = sanitizePolarCheckoutUrl(rawVal);
+            }
+          }
+        }
         return draft.settings;
       });
 

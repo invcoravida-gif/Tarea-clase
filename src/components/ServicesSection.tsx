@@ -1,13 +1,57 @@
-import { ArrowRight, Check } from 'lucide-react';
-import { useState } from 'react';
-import { LUMA_PACKAGES, LUMA_SERVICES } from '../data/lumaStatic.ts';
+import { ArrowRight, Check, CreditCard, ExternalLink, X } from 'lucide-react';
+import { useState, type FormEvent } from 'react';
+import { LUMA_PACKAGES, LUMA_SERVICES, type PlanPackage } from '../data/lumaStatic.ts';
+import { api } from '../lib/api.ts';
+import type { PolarPackageId, UserPublic } from '../types.ts';
 
 interface ServicesSectionProps {
+  currentUser: UserPublic | null;
+  polarPackageReady: Record<PolarPackageId, boolean>;
   onSelectServiceForContact: (service: string, planType: 'Fee mensual' | 'Proyecto puntual') => void;
 }
 
-export function ServicesSection({ onSelectServiceForContact }: ServicesSectionProps) {
+export function ServicesSection({
+  currentUser,
+  polarPackageReady,
+  onSelectServiceForContact,
+}: ServicesSectionProps) {
   const [selectedGoal, setSelectedGoal] = useState<'ventas' | 'presencia' | 'marca'>('ventas');
+  const [checkoutPkg, setCheckoutPkg] = useState<PlanPackage | null>(null);
+  const [payerName, setPayerName] = useState('');
+  const [payerEmail, setPayerEmail] = useState('');
+  const [creatingCheckout, setCreatingCheckout] = useState(false);
+  const [checkoutError, setCheckoutError] = useState('');
+  const [generatedUrl, setGeneratedUrl] = useState('');
+
+  const openPolarModal = (pkg: PlanPackage) => {
+    setCheckoutPkg(pkg);
+    setPayerName(currentUser?.name || '');
+    setPayerEmail(currentUser?.email || '');
+    setCheckoutError('');
+    setGeneratedUrl('');
+  };
+
+  const handleGeneratePolarCheckout = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!checkoutPkg) return;
+    setCreatingCheckout(true);
+    setCheckoutError('');
+    setGeneratedUrl('');
+    try {
+      const res = await api.createPolarCheckout({
+        packageId: checkoutPkg.id,
+        customerName: payerName.trim() || undefined,
+        customerEmail: payerEmail.trim() || undefined,
+      });
+      setGeneratedUrl(res.checkoutUrl);
+    } catch (err) {
+      setCheckoutError(
+        err instanceof Error ? err.message : 'No pudimos generar el enlace de pago en Polar.',
+      );
+    } finally {
+      setCreatingCheckout(false);
+    }
+  };
 
   const recommendation =
     selectedGoal === 'ventas'
@@ -190,96 +234,223 @@ export function ServicesSection({ onSelectServiceForContact }: ServicesSectionPr
           </div>
         </div>
 
-        {/* Products / Packages Catalog */}
+        {/* Products / Packages Catalog with Polar Payment Buttons */}
         <div id="productos" className="mt-16 border-t border-[#2B2B2B]/10 pt-14">
-          <div className="max-w-2xl">
-            <p className="text-xs font-semibold tracking-wider text-[#E0812F] uppercase">
-              Planes y paquetes
+          <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
+            <div className="max-w-2xl">
+              <p className="text-xs font-semibold tracking-wider text-[#E0812F] uppercase">
+                Planes y paquetes
+              </p>
+              <h3 className="mt-2 text-2xl font-bold text-[#17545E] sm:text-3xl">
+                Formatos de contratación simples y pago seguro con Polar
+              </h3>
+            </div>
+            <p className="text-xs text-[#2B2B2B]/70">
+              Puedes solicitar una propuesta personalizada o pagar directamente en línea vía Polar.
             </p>
-            <h3 className="mt-2 text-2xl font-bold text-[#17545E] sm:text-3xl">
-              Formatos de contratación simples y sin sorpresas
-            </h3>
           </div>
 
           <div className="mt-8 grid grid-cols-1 gap-6 lg:grid-cols-3">
-            {LUMA_PACKAGES.map((pkg) => (
-              <div
-                key={pkg.id}
-                className={`flex flex-col justify-between rounded-2xl border p-7 ${
-                  pkg.highlighted
-                    ? 'border-[#17545E] bg-[#17545E] text-white'
-                    : 'border-[#2B2B2B]/12 bg-white text-[#2B2B2B]'
-                }`}
-              >
-                <div>
-                  <p
-                    className={`text-xs font-medium ${
-                      pkg.highlighted ? 'text-white/75' : 'text-[#2B2B2B]/65'
-                    }`}
-                  >
-                    {pkg.audience} · {pkg.modality}
-                  </p>
-                  <h4
-                    className={`mt-2 text-xl font-bold ${
-                      pkg.highlighted ? 'text-white' : 'text-[#17545E]'
-                    }`}
-                  >
-                    {pkg.name}
-                  </h4>
-                  <p
-                    className={`mt-1 text-xs font-medium ${
-                      pkg.highlighted ? 'text-[#E0812F]' : 'text-[#E0812F]'
-                    }`}
-                  >
-                    {pkg.cadence}
-                  </p>
-                  <p
-                    className={`mt-3 text-sm leading-relaxed ${
-                      pkg.highlighted ? 'text-white/85' : 'text-[#2B2B2B]/80'
-                    }`}
-                  >
-                    {pkg.summary}
-                  </p>
+            {LUMA_PACKAGES.map((pkg) => {
+              const isReady = polarPackageReady[pkg.id as PolarPackageId];
+              return (
+                <div
+                  key={pkg.id}
+                  className={`flex flex-col justify-between rounded-2xl border p-7 ${
+                    pkg.highlighted
+                      ? 'border-[#17545E] bg-[#17545E] text-white'
+                      : 'border-[#2B2B2B]/12 bg-white text-[#2B2B2B]'
+                  }`}
+                >
+                  <div>
+                    <p
+                      className={`text-xs font-medium ${
+                        pkg.highlighted ? 'text-white/75' : 'text-[#2B2B2B]/65'
+                      }`}
+                    >
+                      {pkg.audience} · {pkg.modality}
+                    </p>
+                    <h4
+                      className={`mt-2 text-xl font-bold ${
+                        pkg.highlighted ? 'text-white' : 'text-[#17545E]'
+                      }`}
+                    >
+                      {pkg.name}
+                    </h4>
+                    <p className="mt-1 text-xs font-medium text-[#E0812F]">{pkg.cadence}</p>
+                    <p
+                      className={`mt-3 text-sm leading-relaxed ${
+                        pkg.highlighted ? 'text-white/85' : 'text-[#2B2B2B]/80'
+                      }`}
+                    >
+                      {pkg.summary}
+                    </p>
 
-                  <ul
-                    className={`mt-5 space-y-2.5 border-t pt-4 text-sm ${
-                      pkg.highlighted
-                        ? 'border-white/15 text-white/90'
-                        : 'border-[#2B2B2B]/10 text-[#2B2B2B]/85'
-                    }`}
-                  >
-                    {pkg.includes.map((line) => (
-                      <li key={line} className="flex items-start gap-2.5">
-                        <Check
-                          className={`mt-0.5 h-4 w-4 shrink-0 ${
-                            pkg.highlighted ? 'text-[#E0812F]' : 'text-[#17545E]'
-                          }`}
-                          aria-hidden="true"
-                        />
-                        <span>{line}</span>
-                      </li>
-                    ))}
-                  </ul>
-                </div>
+                    <ul
+                      className={`mt-5 space-y-2.5 border-t pt-4 text-sm ${
+                        pkg.highlighted
+                          ? 'border-white/15 text-white/90'
+                          : 'border-[#2B2B2B]/10 text-[#2B2B2B]/85'
+                      }`}
+                    >
+                      {pkg.includes.map((line) => (
+                        <li key={line} className="flex items-start gap-2.5">
+                          <Check
+                            className={`mt-0.5 h-4 w-4 shrink-0 ${
+                              pkg.highlighted ? 'text-[#E0812F]' : 'text-[#17545E]'
+                            }`}
+                            aria-hidden="true"
+                          />
+                          <span>{line}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
 
-                <div className="mt-7">
-                  <button
-                    type="button"
-                    onClick={() => onSelectServiceForContact(pkg.recommendedService, pkg.modality)}
-                    className={`w-full cursor-pointer rounded-lg px-5 py-3 text-sm font-semibold whitespace-nowrap transition-colors duration-150 ${
-                      pkg.highlighted
-                        ? 'bg-[#E0812F] text-white hover:bg-[#c97024]'
-                        : 'bg-[#17545E] text-white hover:bg-[#12424a]'
-                    }`}
-                  >
-                    Solicitar propuesta
-                  </button>
+                  <div className="mt-7 space-y-2.5">
+                    <button
+                      type="button"
+                      onClick={() => openPolarModal(pkg)}
+                      className={`flex w-full cursor-pointer items-center justify-center gap-2 rounded-lg px-5 py-3 text-sm font-semibold whitespace-nowrap transition-colors duration-150 ${
+                        pkg.highlighted
+                          ? 'bg-[#E0812F] text-white hover:bg-[#c97024]'
+                          : 'bg-[#17545E] text-white hover:bg-[#12424a]'
+                      }`}
+                    >
+                      <CreditCard className="h-4 w-4 shrink-0" aria-hidden="true" />
+                      {isReady ? 'Contratar y pagar con Polar' : 'Pagar con Polar'}
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onSelectServiceForContact(pkg.recommendedService, pkg.modality)
+                      }
+                      className={`w-full cursor-pointer rounded-lg border px-5 py-2.5 text-xs font-semibold whitespace-nowrap transition-colors duration-150 ${
+                        pkg.highlighted
+                          ? 'border-white/25 text-white hover:bg-white/10'
+                          : 'border-[#2B2B2B]/15 text-[#17545E] hover:bg-[#F3EFE7]'
+                      }`}
+                    >
+                      Solicitar propuesta primero
+                    </button>
+                  </div>
                 </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
         </div>
       </div>
+
+      {/* Polar Checkout Modal */}
+      {checkoutPkg && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="polar-modal-title"
+        >
+          <div className="w-full max-w-md rounded-2xl bg-white p-6 sm:p-7">
+            <div className="flex items-start justify-between gap-4">
+              <div>
+                <p className="text-xs font-semibold text-[#E0812F] uppercase">
+                  Checkout seguro · Polar
+                </p>
+                <h3 id="polar-modal-title" className="mt-1 text-xl font-bold text-[#17545E]">
+                  {checkoutPkg.name}
+                </h3>
+                <p className="mt-0.5 text-xs text-[#2B2B2B]/70">
+                  {checkoutPkg.modality} · {checkoutPkg.cadence}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setCheckoutPkg(null)}
+                className="inline-flex h-9 w-9 cursor-pointer items-center justify-center rounded-lg border border-[#2B2B2B]/15 text-[#2B2B2B] hover:bg-[#F3EFE7]"
+                aria-label="Cerrar checkout de Polar"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            {!generatedUrl ? (
+              <form onSubmit={handleGeneratePolarCheckout} className="mt-5 space-y-4">
+                <p className="text-sm text-[#2B2B2B]/80">
+                  Ingresa tus datos para asociar tu comprobante y generar tu enlace de pago seguro
+                  en Polar.
+                </p>
+
+                {checkoutError && (
+                  <div
+                    role="alert"
+                    className="rounded-lg border border-[#C2553D]/30 bg-[#C2553D]/10 px-3.5 py-2.5 text-xs font-medium text-[#C2553D]"
+                  >
+                    {checkoutError}
+                  </div>
+                )}
+
+                <div>
+                  <label
+                    htmlFor="polar-payer-name"
+                    className="block text-xs font-semibold text-[#17545E]"
+                  >
+                    Tu nombre o empresa
+                  </label>
+                  <input
+                    id="polar-payer-name"
+                    type="text"
+                    value={payerName}
+                    onChange={(e) => setPayerName(e.target.value)}
+                    placeholder="Ej. Café Serrano"
+                    className="mt-1 w-full rounded-lg border border-[#2B2B2B]/20 px-3.5 py-2.5 text-sm"
+                  />
+                </div>
+
+                <div>
+                  <label
+                    htmlFor="polar-payer-email"
+                    className="block text-xs font-semibold text-[#17545E]"
+                  >
+                    Correo para recibo de pago
+                  </label>
+                  <input
+                    id="polar-payer-email"
+                    type="email"
+                    value={payerEmail}
+                    onChange={(e) => setPayerEmail(e.target.value)}
+                    placeholder="tu@empresa.com"
+                    className="mt-1 w-full rounded-lg border border-[#2B2B2B]/20 px-3.5 py-2.5 text-sm"
+                  />
+                </div>
+
+                <button
+                  type="submit"
+                  disabled={creatingCheckout}
+                  className="w-full cursor-pointer rounded-lg bg-[#E0812F] px-5 py-3 text-sm font-semibold text-white hover:bg-[#c97024] disabled:opacity-60"
+                >
+                  {creatingCheckout ? 'Generando sesión en Polar...' : 'Preparar pago en Polar'}
+                </button>
+              </form>
+            ) : (
+              <div className="mt-5 space-y-4">
+                <div className="rounded-xl bg-[#F3EFE7] p-4 text-sm text-[#2B2B2B]">
+                  Tu sesión segura de Polar está lista. Haz clic abajo para completar el pago en la
+                  pasarela oficial de Polar.
+                </div>
+                <a
+                  href={generatedUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="flex w-full items-center justify-center gap-2 rounded-lg bg-[#17545E] px-5 py-3 text-sm font-semibold text-white hover:bg-[#12424a]"
+                >
+                  Ir a pagar en Polar
+                  <ExternalLink className="h-4 w-4" aria-hidden="true" />
+                </a>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
     </section>
   );
 }

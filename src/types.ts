@@ -73,12 +73,38 @@ export interface AgencyAnalytics {
   serviceMetrics: ServiceRevenueMetric[];
 }
 
+export type PolarPackageId = 'pkg-sprint-90' | 'pkg-fee-continuo' | 'pkg-branding-puntual';
+
+export interface PolarCheckoutLinks {
+  'pkg-sprint-90': string;
+  'pkg-fee-continuo': string;
+  'pkg-branding-puntual': string;
+}
+
+export type PolarOrderStatus = 'pending' | 'paid' | 'failed';
+
+export interface PolarOrderRecord {
+  id: string;
+  checkoutId: string;
+  packageId: PolarPackageId | string;
+  packageName: string;
+  customerEmail: string;
+  customerName: string;
+  amountCents: number;
+  currency: string;
+  status: PolarOrderStatus;
+  source: 'api' | 'webhook' | 'link';
+  createdAt: string;
+  updatedAt: string;
+}
+
 export interface AgencySettings {
   whatsappNumber: string;
   contactEmail: string;
   contactPhone: string;
   headquarters: string;
   responseSla: string;
+  polarCheckoutLinks: PolarCheckoutLinks;
 }
 
 export interface ChatTurn {
@@ -91,6 +117,7 @@ export interface PublicContentPayload {
   cases: PortfolioCase[];
   analytics: AgencyAnalytics;
   settings: AgencySettings;
+  polarPackageReady: Record<PolarPackageId, boolean>;
 }
 
 export interface AdminOverviewPayload {
@@ -98,7 +125,13 @@ export interface AdminOverviewPayload {
   posts: BlogPost[];
   cases: PortfolioCase[];
   users: UserPublic[];
+  orders: PolarOrderRecord[];
   analytics: AgencyAnalytics;
   settings: AgencySettings;
+  polarServerStatus: {
+    apiConfigured: boolean;
+    webhookConfigured: boolean;
+    serverMode: string;
+  };
   chatInteractionsCount: number;
 }

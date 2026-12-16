@@ -5,6 +5,7 @@ import type {
   AgencySettings,
   BlogPost,
   Lead,
+  PolarOrderRecord,
   PortfolioCase,
   UserPublic,
   UserRole,
@@ -19,6 +20,7 @@ export interface LumaDatabaseState {
   leads: Lead[];
   posts: BlogPost[];
   cases: PortfolioCase[];
+  orders: PolarOrderRecord[];
   analytics: AgencyAnalytics;
   settings: AgencySettings;
   chatInteractionsCount: number;
@@ -29,6 +31,7 @@ const DATA_FILE = path.join(DATA_DIR, 'luma-store.json');
 
 const INITIAL_STATE: LumaDatabaseState = {
   users: [],
+  orders: [],
   leads: [
     {
       id: 'lead-demo-1',
@@ -209,6 +212,12 @@ const INITIAL_STATE: LumaDatabaseState = {
     contactPhone: '+55 (11) 4000-0000',
     headquarters: 'São Paulo · Capital e interior (Campinas, Sorocaba, Ribeirão Preto, São José dos Campos, Santo André y Santos)',
     responseSla: 'Máximo 1 día hábil',
+    polarCheckoutLinks: {
+      'pkg-sprint-90':
+        'https://sandbox-api.polar.sh/v1/checkout-links/polar_cl_qJLvl59quBcOaa8gOif6YlPfTLxPvntrMgg5D2XpYUp/redirect',
+      'pkg-fee-continuo': '',
+      'pkg-branding-puntual': '',
+    },
   },
   chatInteractionsCount: 0,
 };
@@ -220,15 +229,24 @@ async function ensureLoaded(): Promise<LumaDatabaseState> {
   try {
     const raw = await fs.readFile(DATA_FILE, 'utf8');
     const parsed = JSON.parse(raw) as Partial<LumaDatabaseState>;
+    const savedLinks = parsed.settings?.polarCheckoutLinks;
     return {
       users: Array.isArray(parsed.users) ? parsed.users : INITIAL_STATE.users,
       leads: Array.isArray(parsed.leads) ? parsed.leads : INITIAL_STATE.leads,
       posts: Array.isArray(parsed.posts) ? parsed.posts : INITIAL_STATE.posts,
       cases: Array.isArray(parsed.cases) ? parsed.cases : INITIAL_STATE.cases,
+      orders: Array.isArray(parsed.orders) ? parsed.orders : INITIAL_STATE.orders,
       analytics: parsed.analytics ?? INITIAL_STATE.analytics,
       settings: {
         ...INITIAL_STATE.settings,
         ...(parsed.settings ?? {}),
+        polarCheckoutLinks: {
+          'pkg-sprint-90':
+            savedLinks?.['pkg-sprint-90'] ||
+            INITIAL_STATE.settings.polarCheckoutLinks['pkg-sprint-90'],
+          'pkg-fee-continuo': savedLinks?.['pkg-fee-continuo'] || '',
+          'pkg-branding-puntual': savedLinks?.['pkg-branding-puntual'] || '',
+        },
       },
       chatInteractionsCount:
         typeof parsed.chatInteractionsCount === 'number' ? parsed.chatInteractionsCount : 0,

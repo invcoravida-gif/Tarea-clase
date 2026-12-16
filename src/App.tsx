@@ -1,3 +1,4 @@
+import { CheckCircle2, X } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import { AboutSection } from './components/AboutSection.tsx';
 import { BlogSection } from './components/BlogSection.tsx';
@@ -31,6 +32,16 @@ const FALLBACK_CONTENT: PublicContentPayload = {
     contactPhone: '+55 (11) 4000-0000',
     headquarters: 'São Paulo · Capital e interior',
     responseSla: 'Máximo 1 día hábil',
+    polarCheckoutLinks: {
+      'pkg-sprint-90': '',
+      'pkg-fee-continuo': '',
+      'pkg-branding-puntual': '',
+    },
+  },
+  polarPackageReady: {
+    'pkg-sprint-90': false,
+    'pkg-fee-continuo': false,
+    'pkg-branding-puntual': false,
   },
 };
 
@@ -40,6 +51,10 @@ export default function App() {
   const [content, setContent] = useState<PublicContentPayload>(FALLBACK_CONTENT);
   const [loadingContent, setLoadingContent] = useState(true);
   const [contentError, setContentError] = useState('');
+  const [paymentBanner, setPaymentBanner] = useState<{
+    status: string;
+    message: string;
+  } | null>(null);
 
   const [preselectedService, setPreselectedService] = useState('Tráfico pago');
   const [preselectedPlan, setPreselectedPlan] = useState<
@@ -64,6 +79,36 @@ export default function App() {
   useEffect(() => {
     void fetchPublicContent();
   }, [fetchPublicContent]);
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const pago = params.get('pago');
+    const checkoutId = params.get('checkout_id');
+    if (pago === 'exitoso' && checkoutId) {
+      api
+        .getPolarCheckoutStatus(checkoutId)
+        .then((res) => {
+          const amountText =
+            res.amountCents && res.amountCents > 0
+              ? ` (${res.currency ?? 'USD'} ${(res.amountCents / 100).toFixed(2)})`
+              : '';
+          setPaymentBanner({
+            status: res.status,
+            message:
+              res.status === 'paid'
+                ? `Pago confirmado en Polar${amountText}. Nuestro equipo te contactará en máximo 1 día hábil para iniciar tu onboarding.`
+                : `Recibimos tu retorno desde Polar${amountText}. Estamos validando la confirmación final del cobro.`,
+          });
+        })
+        .catch(() => {
+          setPaymentBanner({
+            status: 'pending',
+            message:
+              'Recibimos tu solicitud de pago en Polar. Nuestro equipo confirmará el estado en breve.',
+          });
+        });
+    }
+  }, []);
 
   const handleNavigateView = (view: 'home' | 'portal', sectionId?: string) => {
     setActiveView(view);
@@ -97,6 +142,26 @@ export default function App() {
         onNavigateView={handleNavigateView}
       />
 
+      {paymentBanner && (
+        <div
+          role="status"
+          className="flex items-center justify-between gap-4 border-b border-[#17545E]/25 bg-white px-6 py-3 text-sm text-[#17545E]"
+        >
+          <div className="flex items-center gap-2.5 font-medium">
+            <CheckCircle2 className="h-5 w-5 shrink-0 text-[#E0812F]" aria-hidden="true" />
+            <span>{paymentBanner.message}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setPaymentBanner(null)}
+            className="inline-flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-lg hover:bg-[#F3EFE7]"
+            aria-label="Cerrar notificación de pago"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+      )}
+
       {contentError && activeView === 'home' && (
         <div
           role="alert"
@@ -122,7 +187,11 @@ export default function App() {
               onExploreServices={() => handleNavigateView('home', 'servicios')}
             />
             <AboutSection />
-            <ServicesSection onSelectServiceForContact={handleSelectServiceForContact} />
+            <ServicesSection
+              currentUser={currentUser}
+              polarPackageReady={content.polarPackageReady}
+              onSelectServiceForContact={handleSelectServiceForContact}
+            />
             <PortfolioSection cases={content.cases} loading={loadingContent} />
             <FaqSection />
             <BlogSection posts={content.posts} loading={loadingContent} />

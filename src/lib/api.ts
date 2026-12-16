@@ -146,4 +146,25 @@ export const api = {
       method: 'PUT',
       body: JSON.stringify({ serviceMetrics }),
     }),
+
+  createPolarCheckout: (payload: {
+    packageId: string;
+    customerName?: string;
+    customerEmail?: string;
+  }) =>
+    requestJson<{ mode: 'api' | 'link'; checkoutUrl: string; checkoutId?: string }>(
+      '/api/payments/polar/checkout',
+      {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      },
+    ),
+
+  getPolarCheckoutStatus: (checkoutId: string) =>
+    requestJson<{
+      status: string;
+      amountCents?: number;
+      currency?: string;
+      customerEmail?: string;
+    }>(`/api/payments/polar/status?checkout_id=${encodeURIComponent(checkoutId)}`),
 };
