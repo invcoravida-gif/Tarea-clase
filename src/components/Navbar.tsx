@@ -12,6 +12,7 @@ interface NavbarProps {
 const NAV_LINKS = [
   { id: 'nosotros', label: 'Nosotros' },
   { id: 'servicios', label: 'Servicios' },
+  { id: 'productos', label: 'Planes' },
   { id: 'portafolio', label: 'Portafolio' },
   { id: 'blog', label: 'Blog' },
   { id: 'contacto', label: 'Contacto' },

@@ -90,10 +90,19 @@ export function ServicesSection({
               Cuatro disciplinas integradas para que cada dólar trabaje mejor
             </h2>
           </div>
-          <p className="max-w-md text-sm leading-relaxed text-[#2B2B2B]/80">
-            Trabajamos con fee mensual recurrente o por proyecto puntual, según la etapa y el ritmo
-            de tu empresa.
-          </p>
+          <div className="max-w-md space-y-2">
+            <p className="text-sm leading-relaxed text-[#2B2B2B]/80">
+              Trabajamos con fee mensual recurrente o por proyecto puntual, según la etapa y el ritmo
+              de tu empresa.
+            </p>
+            <a
+              href="#productos"
+              className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#17545E] underline underline-offset-4 hover:text-[#E0812F]"
+            >
+              <CreditCard className="h-3.5 w-3.5 text-[#E0812F]" aria-hidden="true" />
+              Ir directo a planes y pago con Polar
+            </a>
+          </div>
         </div>
 
         {/* Asymmetric Bento Grid */}

@@ -29,10 +29,71 @@ Reglas estrictas de tono de voz (Manual de Identidad 2026):
 7. No inventes precios cerrados en dólares ni datos que no estén en la información oficial; explica que las propuestas se ajustan según el segmento y modalidad (fee mensual o proyecto puntual).
 `.trim();
 
+export class GeminiServiceError extends Error {
+  statusCode: number;
+
+  constructor(statusCode: number, message: string) {
+    super(message);
+    this.name = 'GeminiServiceError';
+    this.statusCode = statusCode;
+  }
+}
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+interface ParsedUpstreamError {
+  code: number;
+  status: string;
+  message: string;
+}
+
+function parseUpstreamError(error: unknown): ParsedUpstreamError {
+  const errObj = error as { status?: number; code?: number; message?: string } | undefined;
+  let code = typeof errObj?.status === 'number' ? errObj.status : typeof errObj?.code === 'number' ? errObj.code : 500;
+  let status = '';
+  let message = typeof errObj?.message === 'string' ? errObj.message : 'Error inesperado al consultar el asistente.';
+
+  if (message.trim().startsWith('{')) {
+    try {
+      const parsed = JSON.parse(message) as {
+        error?: { code?: number; status?: string; message?: string };
+      };
+      if (parsed?.error) {
+        if (typeof parsed.error.code === 'number') code = parsed.error.code;
+        if (typeof parsed.error.status === 'string') status = parsed.error.status;
+        if (typeof parsed.error.message === 'string') message = parsed.error.message;
+      }
+    } catch {
+      // Keep raw message if JSON parsing fails
+    }
+  }
+
+  return { code, status, message };
+}
+
+function isTransientHighDemand(parsed: ParsedUpstreamError): boolean {
+  const upperStatus = parsed.status.toUpperCase();
+  const lowerMsg = parsed.message.toLowerCase();
+  return (
+    parsed.code === 503 ||
+    parsed.code === 502 ||
+    parsed.code === 504 ||
+    upperStatus === 'UNAVAILABLE' ||
+    lowerMsg.includes('high demand') ||
+    lowerMsg.includes('temporarily unavailable') ||
+    lowerMsg.includes('overloaded') ||
+    lowerMsg.includes('econnreset') ||
+    lowerMsg.includes('etimedout')
+  );
+}
+
 function getGeminiClient(): GoogleGenAI {
   const apiKey = process.env.GEMINI_API_KEY?.trim();
   if (!apiKey || apiKey === 'MY_GEMINI_API_KEY') {
-    throw new Error(
+    throw new GeminiServiceError(
+      503,
       'El servicio de asistente IA requiere configurar GEMINI_API_KEY en Settings > Secrets.',
     );
   }
@@ -44,6 +105,37 @@ function getGeminiClient(): GoogleGenAI {
       },
     },
   });
+}
+
+async function callModel(
+  ai: GoogleGenAI,
+  model: 'gemini-4-hydrogen' | 'gemini-3.5-flash-lite',
+  sanitizedHistory: Array<{ role: 'user' | 'model'; parts: Array<{ text: string }> }>,
+  userMessage: string,
+): Promise<string> {
+  const chat = ai.chats.create({
+    model,
+    history: sanitizedHistory,
+    config:
+      model === 'gemini-4-hydrogen'
+        ? {
+            systemInstruction: LUMA_SYSTEM_INSTRUCTION,
+            thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+          }
+        : {
+            systemInstruction: LUMA_SYSTEM_INSTRUCTION,
+          },
+  });
+
+  const response = await chat.sendMessage({
+    message: userMessage.slice(0, 1200),
+  });
+
+  const text = response.text?.trim();
+  if (!text) {
+    throw new GeminiServiceError(502, 'No se recibió una respuesta válida del asistente.');
+  }
+  return text;
 }
 
 export async function generateLumaChatReply(
@@ -60,22 +152,56 @@ export async function generateLumaChatReply(
       parts: [{ text: turn.text.slice(0, 1200) }],
     }));
 
-  const chat = ai.chats.create({
-    model: 'gemini-4-hydrogen',
-    history: sanitizedHistory,
-    config: {
-      systemInstruction: LUMA_SYSTEM_INSTRUCTION,
-      thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
-    },
-  });
+  const attempts: Array<{ model: 'gemini-4-hydrogen' | 'gemini-3.5-flash-lite'; delayMs: number }> = [
+    { model: 'gemini-4-hydrogen', delayMs: 0 },
+    { model: 'gemini-4-hydrogen', delayMs: 700 },
+    { model: 'gemini-3.5-flash-lite', delayMs: 1100 },
+    { model: 'gemini-3.5-flash-lite', delayMs: 1800 },
+  ];
 
-  const response = await chat.sendMessage({
-    message: userMessage.slice(0, 1200),
-  });
+  let lastParsed: ParsedUpstreamError | null = null;
 
-  const text = response.text?.trim();
-  if (!text) {
-    throw new Error('No se recibió una respuesta válida del asistente.');
+  for (const attempt of attempts) {
+    if (attempt.delayMs > 0) {
+      await sleep(attempt.delayMs);
+    }
+
+    try {
+      return await callModel(ai, attempt.model, sanitizedHistory, userMessage);
+    } catch (error) {
+      const parsed = parseUpstreamError(error);
+      lastParsed = parsed;
+
+      if (isTransientHighDemand(parsed) || parsed.code === 429) {
+        console.warn(
+          `[Gemini] Reintentando tras error ${parsed.code} (${parsed.status || 'transient'}) en ${attempt.model}`,
+        );
+        continue;
+      }
+
+      if (parsed.code === 400 || parsed.code === 403) {
+        throw new GeminiServiceError(
+          parsed.code,
+          'No se pudo autenticar con el servicio de IA. Verifica la clave GEMINI_API_KEY en Settings > Secrets.',
+        );
+      }
+
+      throw new GeminiServiceError(
+        parsed.code >= 400 && parsed.code < 600 ? parsed.code : 500,
+        'Ocurrió un inconveniente al generar la respuesta. Intenta de nuevo en unos segundos.',
+      );
+    }
   }
-  return text;
+
+  if (lastParsed?.code === 429 || lastParsed?.status.toUpperCase() === 'RESOURCE_EXHAUSTED') {
+    throw new GeminiServiceError(
+      429,
+      'El asistente alcanzó temporalmente su límite de solicitudes. Espera unos segundos o revisa tu clave en Settings > Secrets.',
+    );
+  }
+
+  throw new GeminiServiceError(
+    503,
+    'El asistente virtual está experimentando alta demanda temporal. Intenta de nuevo en unos segundos o contáctanos por WhatsApp.',
+  );
 }

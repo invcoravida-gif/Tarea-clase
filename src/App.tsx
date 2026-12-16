@@ -185,6 +185,7 @@ export default function App() {
               analytics={content.analytics}
               onPrimaryAction={() => handleNavigateView('home', 'contacto')}
               onExploreServices={() => handleNavigateView('home', 'servicios')}
+              onExplorePlans={() => handleNavigateView('home', 'productos')}
             />
             <AboutSection />
             <ServicesSection

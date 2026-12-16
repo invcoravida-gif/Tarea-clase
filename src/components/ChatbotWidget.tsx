@@ -18,6 +18,7 @@ export function ChatbotWidget({ onGoToContact }: ChatbotWidgetProps) {
   const [input, setInput] = useState('');
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
+  const [lastFailedPrompt, setLastFailedPrompt] = useState<string | null>(null);
   const [messages, setMessages] = useState<ChatTurn[]>([
     {
       role: 'model',
@@ -33,20 +34,24 @@ export function ChatbotWidget({ onGoToContact }: ChatbotWidgetProps) {
     }
   }, [messages, isOpen]);
 
-  const sendMessage = async (textToSend: string) => {
+  const sendMessage = async (textToSend: string, isRetry = false) => {
     const trimmed = textToSend.trim();
     if (!trimmed || loading) return;
 
     setErrorMsg('');
-    const nextHistory: ChatTurn[] = [...messages, { role: 'user', text: trimmed }];
-    setMessages(nextHistory);
-    setInput('');
+    setLastFailedPrompt(null);
+    const historyForApi = isRetry ? messages.slice(0, -1) : messages;
+    if (!isRetry) {
+      setMessages([...messages, { role: 'user', text: trimmed }]);
+      setInput('');
+    }
     setLoading(true);
 
     try {
-      const { reply } = await api.sendChat(trimmed, messages);
+      const { reply } = await api.sendChat(trimmed, historyForApi);
       setMessages((prev) => [...prev, { role: 'model', text: reply }]);
     } catch (err) {
+      setLastFailedPrompt(trimmed);
       setErrorMsg(
         err instanceof Error
           ? err.message
@@ -123,9 +128,18 @@ export function ChatbotWidget({ onGoToContact }: ChatbotWidgetProps) {
             {errorMsg && (
               <div
                 role="alert"
-                className="rounded-xl border border-[#C2553D]/30 bg-[#C2553D]/10 px-3.5 py-2.5 text-xs font-medium text-[#C2553D]"
+                className="space-y-2 rounded-xl border border-[#C2553D]/30 bg-[#C2553D]/10 px-3.5 py-2.5 text-xs font-medium text-[#C2553D]"
               >
-                {errorMsg}
+                <p>{errorMsg}</p>
+                {lastFailedPrompt && (
+                  <button
+                    type="button"
+                    onClick={() => void sendMessage(lastFailedPrompt, true)}
+                    className="cursor-pointer rounded-md bg-[#C2553D] px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-[#a84630]"
+                  >
+                    Reintentar
+                  </button>
+                )}
               </div>
             )}
 

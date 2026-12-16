@@ -3,7 +3,7 @@ import path from 'node:path';
 import dotenv from 'dotenv';
 import express, { type NextFunction, type Request, type Response } from 'express';
 import { createServer as createViteServer } from 'vite';
-import { generateLumaChatReply } from './server/gemini.ts';
+import { GeminiServiceError, generateLumaChatReply } from './server/gemini.ts';
 import {
   hashPassword,
   isValidEmail,
@@ -468,11 +468,13 @@ async function startServer(): Promise<void> {
       res.json({ reply });
     } catch (error) {
       console.error('Gemini chat error:', error);
-      const message =
-        error instanceof Error
-          ? error.message
-          : 'El asistente no pudo responder en este momento.';
-      res.status(500).json({ error: message });
+      if (error instanceof GeminiServiceError) {
+        res.status(error.statusCode).json({ error: error.message });
+        return;
+      }
+      res.status(503).json({
+        error: 'El asistente no pudo responder en este momento. Intenta nuevamente en unos segundos.',
+      });
     }
   });
 

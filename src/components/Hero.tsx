@@ -1,4 +1,4 @@
-import { ArrowRight } from 'lucide-react';
+import { ArrowRight, CreditCard } from 'lucide-react';
 import { HERO_STUDIO_IMAGE } from '../data/lumaStatic.ts';
 import type { AgencyAnalytics } from '../types.ts';
 
@@ -6,9 +6,15 @@ interface HeroProps {
   analytics: AgencyAnalytics;
   onPrimaryAction: () => void;
   onExploreServices: () => void;
+  onExplorePlans: () => void;
 }
 
-export function Hero({ analytics, onPrimaryAction, onExploreServices }: HeroProps) {
+export function Hero({
+  analytics,
+  onPrimaryAction,
+  onExploreServices,
+  onExplorePlans,
+}: HeroProps) {
   return (
     <section id="inicio" className="border-b border-[#2B2B2B]/10 bg-[#F3EFE7] pt-10 pb-14 lg:pt-14 lg:pb-16">
       <div className="mx-auto max-w-7xl px-6">
@@ -29,7 +35,7 @@ export function Hero({ analytics, onPrimaryAction, onExploreServices }: HeroProp
               cuánto retornó en dólares y qué sigue.
             </p>
 
-            <div className="mt-8 flex flex-wrap items-center gap-4">
+            <div className="mt-8 flex flex-wrap items-center gap-3">
               <button
                 type="button"
                 onClick={onPrimaryAction}
@@ -40,8 +46,16 @@ export function Hero({ analytics, onPrimaryAction, onExploreServices }: HeroProp
               </button>
               <button
                 type="button"
+                onClick={onExplorePlans}
+                className="inline-flex cursor-pointer items-center gap-2 rounded-lg border border-[#17545E]/30 bg-white px-5 py-3.5 text-sm font-semibold text-[#17545E] whitespace-nowrap shrink-0 transition-colors duration-150 hover:border-[#17545E] hover:bg-[#17545E]/5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#17545E]"
+              >
+                <CreditCard className="h-4 w-4 text-[#E0812F]" aria-hidden="true" />
+                Planes y pago Polar
+              </button>
+              <button
+                type="button"
                 onClick={onExploreServices}
-                className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg px-4 py-3 text-sm font-semibold text-[#17545E] whitespace-nowrap shrink-0 transition-colors duration-150 hover:bg-[#17545E]/8 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#17545E]"
+                className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg px-3.5 py-3 text-sm font-semibold text-[#17545E] whitespace-nowrap shrink-0 transition-colors duration-150 hover:bg-[#17545E]/8 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#17545E]"
               >
                 Explorar servicios
               </button>
