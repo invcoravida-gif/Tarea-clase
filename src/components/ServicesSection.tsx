@@ -2,17 +2,19 @@ import { ArrowRight, Check, CreditCard, ExternalLink, X } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
 import { LUMA_PACKAGES, LUMA_SERVICES, type PlanPackage } from '../data/lumaStatic.ts';
 import { api } from '../lib/api.ts';
-import type { PolarPackageId, UserPublic } from '../types.ts';
+import type { PolarCheckoutLinks, PolarPackageId, UserPublic } from '../types.ts';
 
 interface ServicesSectionProps {
   currentUser: UserPublic | null;
   polarPackageReady: Record<PolarPackageId, boolean>;
+  polarCheckoutLinks: PolarCheckoutLinks;
   onSelectServiceForContact: (service: string, planType: 'Fee mensual' | 'Proyecto puntual') => void;
 }
 
 export function ServicesSection({
   currentUser,
   polarPackageReady,
+  polarCheckoutLinks,
   onSelectServiceForContact,
 }: ServicesSectionProps) {
   const [selectedGoal, setSelectedGoal] = useState<'ventas' | 'presencia' | 'marca'>('ventas');
@@ -45,9 +47,14 @@ export function ServicesSection({
       });
       setGeneratedUrl(res.checkoutUrl);
     } catch (err) {
-      setCheckoutError(
-        err instanceof Error ? err.message : 'No pudimos generar el enlace de pago en Polar.',
-      );
+      const directLink = polarCheckoutLinks[checkoutPkg.id as PolarPackageId];
+      if (directLink) {
+        setGeneratedUrl(directLink);
+      } else {
+        setCheckoutError(
+          err instanceof Error ? err.message : 'No pudimos generar el enlace de pago en Polar.',
+        );
+      }
     } finally {
       setCreatingCheckout(false);
     }

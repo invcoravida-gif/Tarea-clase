@@ -12,45 +12,14 @@ import { PortalView } from './components/PortalView.tsx';
 import { PortfolioSection } from './components/PortfolioSection.tsx';
 import { ServicesSection } from './components/ServicesSection.tsx';
 import { api } from './lib/api.ts';
+import { DEFAULT_PUBLIC_CONTENT } from './data/lumaStatic.ts';
 import type { PublicContentPayload, UserPublic } from './types.ts';
-
-const FALLBACK_CONTENT: PublicContentPayload = {
-  posts: [],
-  cases: [],
-  analytics: {
-    periodLabel: '1.er semestre 2026',
-    totalRevenueLabel: 'US$ 1,36 mi',
-    paidTrafficGrowthLabel: '+34 %',
-    churnRatePercent: 9,
-    activeAccounts: 140,
-    teamMembers: 40,
-    serviceMetrics: [],
-  },
-  settings: {
-    whatsappNumber: '573106063653',
-    contactEmail: 'contacto@lumamarketing.example',
-    contactPhone: '+55 (11) 4000-0000',
-    headquarters: 'São Paulo · Capital e interior',
-    responseSla: 'Máximo 1 día hábil',
-    polarCheckoutLinks: {
-      'pkg-sprint-90': '',
-      'pkg-fee-continuo': '',
-      'pkg-branding-puntual': '',
-    },
-  },
-  polarPackageReady: {
-    'pkg-sprint-90': false,
-    'pkg-fee-continuo': false,
-    'pkg-branding-puntual': false,
-  },
-};
 
 export default function App() {
   const [activeView, setActiveView] = useState<'home' | 'portal'>('home');
   const [currentUser, setCurrentUser] = useState<UserPublic | null>(null);
-  const [content, setContent] = useState<PublicContentPayload>(FALLBACK_CONTENT);
-  const [loadingContent, setLoadingContent] = useState(true);
-  const [contentError, setContentError] = useState('');
+  const [content, setContent] = useState<PublicContentPayload>(DEFAULT_PUBLIC_CONTENT);
+  const [loadingContent, setLoadingContent] = useState(false);
   const [paymentBanner, setPaymentBanner] = useState<{
     status: string;
     message: string;
@@ -62,15 +31,11 @@ export default function App() {
   >('Fee mensual');
 
   const fetchPublicContent = useCallback(async () => {
-    setLoadingContent(true);
-    setContentError('');
     try {
       const payload = await api.getContent();
       setContent(payload);
-    } catch (err) {
-      setContentError(
-        err instanceof Error ? err.message : 'No pudimos cargar los contenidos recientes.',
-      );
+    } catch {
+      // Keep DEFAULT_PUBLIC_CONTENT when backend /api/content is unavailable (e.g., static hosting)
     } finally {
       setLoadingContent(false);
     }
@@ -162,15 +127,6 @@ export default function App() {
         </div>
       )}
 
-      {contentError && activeView === 'home' && (
-        <div
-          role="alert"
-          className="border-b border-[#C2553D]/25 bg-[#C2553D]/10 px-6 py-2.5 text-center text-xs font-medium text-[#C2553D]"
-        >
-          {contentError}
-        </div>
-      )}
-
       <main className="flex-1">
         {activeView === 'portal' ? (
           <PortalView
@@ -191,6 +147,7 @@ export default function App() {
             <ServicesSection
               currentUser={currentUser}
               polarPackageReady={content.polarPackageReady}
+              polarCheckoutLinks={content.settings.polarCheckoutLinks}
               onSelectServiceForContact={handleSelectServiceForContact}
             />
             <PortfolioSection cases={content.cases} loading={loadingContent} />
