@@ -2,7 +2,6 @@ import crypto from 'node:crypto';
 import path from 'node:path';
 import dotenv from 'dotenv';
 import express, { type NextFunction, type Request, type Response } from 'express';
-import { createServer as createViteServer } from 'vite';
 import { GeminiServiceError, generateLumaChatReply } from './server/gemini.ts';
 import {
   hashPassword,
@@ -62,7 +61,7 @@ function requireAdmin(req: AuthenticatedRequest, res: Response, next: NextFuncti
   next();
 }
 
-async function startServer(): Promise<void> {
+export function createApiApp() {
   const app = express();
   app.set('trust proxy', 1);
 
@@ -1096,8 +1095,15 @@ async function startServer(): Promise<void> {
     }
   });
 
+  return app;
+}
+
+async function startServer(): Promise<void> {
+  const app = createApiApp();
+
   // Dev vs Production frontend serving
   if (process.env.NODE_ENV !== 'production') {
+    const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
       server: { middlewareMode: true },
       appType: 'spa',
@@ -1111,13 +1117,15 @@ async function startServer(): Promise<void> {
     });
   }
 
-  const PORT = 3000;
+  const PORT = Number(process.env.PORT) || 3000;
   app.listen(PORT, '0.0.0.0', () => {
     console.log(`Luma Marketing server listening on http://0.0.0.0:${PORT}`);
   });
 }
 
-startServer().catch((err) => {
-  console.error('Failed to start server:', err);
-  process.exit(1);
-});
+if (!process.env.VERCEL) {
+  startServer().catch((err) => {
+    console.error('Failed to start server:', err);
+    process.exit(1);
+  });
+}

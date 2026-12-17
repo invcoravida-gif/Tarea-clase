@@ -29,6 +29,9 @@ export function ContactSection({
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
   const [successMsg, setSuccessMsg] = useState('');
+  const [fallbackLinks, setFallbackLinks] = useState<{ whatsapp?: string; mailto: string } | null>(
+    null,
+  );
 
   useEffect(() => {
     if (preselectedService) setServiceInterest(preselectedService);
@@ -53,6 +56,7 @@ export function ContactSection({
     e.preventDefault();
     setErrorMsg('');
     setSuccessMsg('');
+    setFallbackLinks(null);
 
     if (name.trim().length < 2) {
       setErrorMsg('Por favor ingresa tu nombre completo.');
@@ -86,7 +90,29 @@ export function ContactSection({
       setCompany('');
       setMessage('');
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'No pudimos enviar tu solicitud.');
+      const msg = err instanceof Error ? err.message : 'No pudimos enviar tu solicitud.';
+      if (msg.includes('404') || msg.toLowerCase().includes('failed to fetch')) {
+        const summaryBody = [
+          `Solicitud de diagnóstico inicial - Luma Marketing`,
+          `Nombre: ${name.trim()}`,
+          `Correo: ${email.trim()}`,
+          `Empresa: ${company.trim() || 'Pyme independiente'}`,
+          `Teléfono/WhatsApp: ${phone.trim() || 'No indicado'}`,
+          `Segmento: ${segment}`,
+          `Servicio: ${serviceInterest} (${planType})`,
+          `Objetivo 90 días: ${message.trim()}`,
+        ].join('\n');
+        setFallbackLinks({
+          whatsapp: cleanWhatsapp
+            ? `https://wa.me/${cleanWhatsapp}?text=${encodeURIComponent(summaryBody)}`
+            : undefined,
+          mailto: `mailto:${settings.contactEmail}?subject=${encodeURIComponent(
+            `Diagnóstico inicial - ${company.trim() || name.trim()}`,
+          )}&body=${encodeURIComponent(summaryBody)}`,
+        });
+      } else {
+        setErrorMsg(msg);
+      }
     } finally {
       setSubmitting(false);
     }
@@ -195,6 +221,37 @@ export function ContactSection({
                 >
                   <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0" aria-hidden="true" />
                   <span>{successMsg}</span>
+                </div>
+              )}
+
+              {fallbackLinks && (
+                <div
+                  role="status"
+                  className="mt-5 space-y-3 rounded-lg border border-[#E0812F]/35 bg-[#F3EFE7] p-4 text-sm text-[#2B2B2B]"
+                >
+                  <p className="font-semibold text-[#17545E]">
+                    Tu resumen está listo. Envíalo directamente por WhatsApp o correo con un clic:
+                  </p>
+                  <div className="flex flex-wrap gap-2.5">
+                    {fallbackLinks.whatsapp && (
+                      <a
+                        href={fallbackLinks.whatsapp}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-2 rounded-lg bg-[#17545E] px-4 py-2 text-xs font-semibold text-white hover:bg-[#12424a]"
+                      >
+                        <MessageCircle className="h-4 w-4 text-[#E0812F]" aria-hidden="true" />
+                        Enviar solicitud por WhatsApp
+                      </a>
+                    )}
+                    <a
+                      href={fallbackLinks.mailto}
+                      className="inline-flex items-center gap-2 rounded-lg border border-[#17545E]/25 bg-white px-4 py-2 text-xs font-semibold text-[#17545E] hover:bg-[#17545E]/5"
+                    >
+                      <Mail className="h-4 w-4" aria-hidden="true" />
+                      Enviar por correo
+                    </a>
+                  </div>
                 </div>
               )}
 

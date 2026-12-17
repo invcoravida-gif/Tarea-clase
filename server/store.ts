@@ -26,7 +26,9 @@ export interface LumaDatabaseState {
   chatInteractionsCount: number;
 }
 
-const DATA_DIR = path.resolve(process.cwd(), '.data');
+const DATA_DIR = process.env.VERCEL
+  ? path.join('/tmp', '.data')
+  : path.resolve(process.cwd(), '.data');
 const DATA_FILE = path.join(DATA_DIR, 'luma-store.json');
 
 const INITIAL_STATE: LumaDatabaseState = {

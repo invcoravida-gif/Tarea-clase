@@ -1,9 +1,10 @@
-import { MessageSquare, Send, X } from 'lucide-react';
+import { MessageCircle, MessageSquare, Send, X } from 'lucide-react';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { api } from '../lib/api.ts';
 import type { ChatTurn } from '../types.ts';
 
 interface ChatbotWidgetProps {
+  whatsappNumber?: string;
   onGoToContact: () => void;
 }
 
@@ -13,11 +14,12 @@ const STARTER_QUESTIONS = [
   '¿Cuánto cuesta contratar tráfico pago?',
 ];
 
-export function ChatbotWidget({ onGoToContact }: ChatbotWidgetProps) {
+export function ChatbotWidget({ whatsappNumber = '', onGoToContact }: ChatbotWidgetProps) {
   const [isOpen, setIsOpen] = useState(false);
   const [input, setInput] = useState('');
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
+  const [isEndpointUnavailable, setIsEndpointUnavailable] = useState(false);
   const [lastFailedPrompt, setLastFailedPrompt] = useState<string | null>(null);
   const [messages, setMessages] = useState<ChatTurn[]>([
     {
@@ -27,6 +29,7 @@ export function ChatbotWidget({ onGoToContact }: ChatbotWidgetProps) {
   ]);
 
   const endRef = useRef<HTMLDivElement | null>(null);
+  const cleanWhatsapp = whatsappNumber.replace(/[^\d]/g, '');
 
   useEffect(() => {
     if (isOpen) {
@@ -39,6 +42,7 @@ export function ChatbotWidget({ onGoToContact }: ChatbotWidgetProps) {
     if (!trimmed || loading) return;
 
     setErrorMsg('');
+    setIsEndpointUnavailable(false);
     setLastFailedPrompt(null);
     const historyForApi = isRetry ? messages.slice(0, -1) : messages;
     if (!isRetry) {
@@ -51,12 +55,16 @@ export function ChatbotWidget({ onGoToContact }: ChatbotWidgetProps) {
       const { reply } = await api.sendChat(trimmed, historyForApi);
       setMessages((prev) => [...prev, { role: 'model', text: reply }]);
     } catch (err) {
+      const rawMsg = err instanceof Error ? err.message : '';
       setLastFailedPrompt(trimmed);
-      setErrorMsg(
-        err instanceof Error
-          ? err.message
-          : 'No pudimos conectar con el asistente en este momento.',
-      );
+      if (rawMsg.includes('404') || rawMsg.toLowerCase().includes('failed to fetch')) {
+        setIsEndpointUnavailable(true);
+        setErrorMsg(
+          'El asistente IA necesita el servidor activo para responder. Mientras actualizas tu despliegue, puedes enviar tu consulta directa por WhatsApp o Contacto.',
+        );
+      } else {
+        setErrorMsg(rawMsg || 'No pudimos conectar con el asistente en este momento.');
+      }
     } finally {
       setLoading(false);
     }
@@ -128,18 +136,45 @@ export function ChatbotWidget({ onGoToContact }: ChatbotWidgetProps) {
             {errorMsg && (
               <div
                 role="alert"
-                className="space-y-2 rounded-xl border border-[#C2553D]/30 bg-[#C2553D]/10 px-3.5 py-2.5 text-xs font-medium text-[#C2553D]"
+                className="space-y-2.5 rounded-xl border border-[#C2553D]/30 bg-[#C2553D]/10 px-3.5 py-2.5 text-xs font-medium text-[#C2553D]"
               >
                 <p>{errorMsg}</p>
-                {lastFailedPrompt && (
-                  <button
-                    type="button"
-                    onClick={() => void sendMessage(lastFailedPrompt, true)}
-                    className="cursor-pointer rounded-md bg-[#C2553D] px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-[#a84630]"
-                  >
-                    Reintentar
-                  </button>
-                )}
+                <div className="flex flex-wrap gap-2">
+                  {lastFailedPrompt && (
+                    <button
+                      type="button"
+                      onClick={() => void sendMessage(lastFailedPrompt, true)}
+                      className="cursor-pointer rounded-md bg-[#C2553D] px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-[#a84630]"
+                    >
+                      Reintentar
+                    </button>
+                  )}
+                  {isEndpointUnavailable && cleanWhatsapp && lastFailedPrompt && (
+                    <a
+                      href={`https://wa.me/${cleanWhatsapp}?text=${encodeURIComponent(
+                        `Hola Luma Marketing, tengo esta consulta: ${lastFailedPrompt}`,
+                      )}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1 rounded-md bg-[#17545E] px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-[#12424a]"
+                    >
+                      <MessageCircle className="h-3 w-3 text-[#E0812F]" aria-hidden="true" />
+                      Enviar por WhatsApp
+                    </a>
+                  )}
+                  {isEndpointUnavailable && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setIsOpen(false);
+                        onGoToContact();
+                      }}
+                      className="cursor-pointer rounded-md border border-[#17545E]/30 bg-white px-2.5 py-1 text-[11px] font-semibold text-[#17545E] hover:bg-[#17545E]/5"
+                    >
+                      Ir a contacto
+                    </button>
+                  )}
+                </div>
               </div>
             )}
 

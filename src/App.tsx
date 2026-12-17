@@ -163,7 +163,10 @@ export default function App() {
       </main>
 
       <Footer onNavigateView={handleNavigateView} />
-      <ChatbotWidget onGoToContact={() => handleNavigateView('home', 'contacto')} />
+      <ChatbotWidget
+        whatsappNumber={content.settings.whatsappNumber}
+        onGoToContact={() => handleNavigateView('home', 'contacto')}
+      />
     </div>
   );
 }
