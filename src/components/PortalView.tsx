@@ -2,7 +2,13 @@ import { CheckCircle2, LogOut, ShieldCheck } from 'lucide-react';
 import { useEffect, useState, type FormEvent } from 'react';
 import { METHODOLOGY_90_DAYS } from '../data/lumaStatic.ts';
 import { api } from '../lib/api.ts';
-import { logOut, signInWithGoogle } from '../lib/firebase.ts';
+import {
+  FIREBASE_AUTHORIZED_DOMAINS_URL,
+  formatFirebaseAuthError,
+  isUnauthorizedDomainError,
+  logOut,
+  signInWithGoogle,
+} from '../lib/firebase.ts';
 import type { Lead, UserPublic } from '../types.ts';
 import { AdminDashboard } from './AdminDashboard.tsx';
 
@@ -21,6 +27,7 @@ export function PortalView({
 }: PortalViewProps) {
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
+  const [needsDomainAuth, setNeedsDomainAuth] = useState(false);
   const [profileFeedback, setProfileFeedback] = useState('');
   const [companyInput, setCompanyInput] = useState(currentUser?.company || '');
   const [myLeads, setMyLeads] = useState<Lead[]>([]);
@@ -41,6 +48,7 @@ export function PortalView({
 
   const handleGoogleSignIn = async () => {
     setErrorMsg('');
+    setNeedsDomainAuth(false);
     setLoading(true);
     try {
       await signInWithGoogle();
@@ -48,11 +56,8 @@ export function PortalView({
       onAuthChange(res.user);
       setMyLeads(res.myLeads);
     } catch (err) {
-      setErrorMsg(
-        err instanceof Error
-          ? err.message
-          : 'No se pudo completar el inicio de sesión con Google.',
-      );
+      setNeedsDomainAuth(isUnauthorizedDomainError(err));
+      setErrorMsg(formatFirebaseAuthError(err));
     } finally {
       setLoading(false);
     }
@@ -224,7 +229,22 @@ export function PortalView({
             role="alert"
             className="mt-5 rounded-lg border border-[#C2553D]/30 bg-[#C2553D]/10 px-4 py-3 text-sm font-medium text-[#C2553D]"
           >
-            Error: {errorMsg}
+            <p>{errorMsg}</p>
+            {needsDomainAuth && typeof window !== 'undefined' && (
+              <div className="mt-2.5 flex flex-wrap items-center gap-2 text-xs text-[#2B2B2B]">
+                <span className="rounded bg-white px-2 py-1 font-mono text-[#17545E]">
+                  {window.location.hostname}
+                </span>
+                <a
+                  href={FIREBASE_AUTHORIZED_DOMAINS_URL}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="font-semibold text-[#17545E] underline underline-offset-2 hover:text-[#E0812F]"
+                >
+                  Autorizar dominio en Firebase Console
+                </a>
+              </div>
+            )}
           </div>
         )}
 
