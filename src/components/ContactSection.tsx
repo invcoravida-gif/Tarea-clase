@@ -155,6 +155,7 @@ export function ContactSection({
                   rel="noopener noreferrer"
                   className="mt-4 inline-flex items-center gap-2 rounded-lg bg-[#17545E] px-5 py-2.5 text-sm font-semibold text-white transition-colors duration-150 hover:bg-[#12424a]"
                 >
+                  <MessageCircle className="h-4 w-4 text-[#E0812F]" aria-hidden="true" />
                   Escribir por WhatsApp
                 </a>
               ) : (

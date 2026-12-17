@@ -27,7 +27,7 @@ const FALLBACK_CONTENT: PublicContentPayload = {
     serviceMetrics: [],
   },
   settings: {
-    whatsappNumber: '',
+    whatsappNumber: '573106063653',
     contactEmail: 'contacto@lumamarketing.example',
     contactPhone: '+55 (11) 4000-0000',
     headquarters: 'São Paulo · Capital e interior',

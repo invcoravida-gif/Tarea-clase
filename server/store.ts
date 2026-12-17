@@ -207,7 +207,7 @@ const INITIAL_STATE: LumaDatabaseState = {
     ],
   },
   settings: {
-    whatsappNumber: process.env.VITE_WHATSAPP_NUMBER?.trim() || '',
+    whatsappNumber: process.env.VITE_WHATSAPP_NUMBER?.trim() || '573106063653',
     contactEmail: 'contacto@lumamarketing.example',
     contactPhone: '+55 (11) 4000-0000',
     headquarters: 'São Paulo · Capital e interior (Campinas, Sorocaba, Ribeirão Preto, São José dos Campos, Santo André y Santos)',
@@ -240,6 +240,9 @@ async function ensureLoaded(): Promise<LumaDatabaseState> {
       settings: {
         ...INITIAL_STATE.settings,
         ...(parsed.settings ?? {}),
+        whatsappNumber:
+          parsed.settings?.whatsappNumber?.trim() ||
+          INITIAL_STATE.settings.whatsappNumber,
         polarCheckoutLinks: {
           'pkg-sprint-90':
             savedLinks?.['pkg-sprint-90'] ||
