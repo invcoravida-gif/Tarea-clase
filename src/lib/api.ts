@@ -10,28 +10,9 @@ import type {
   UserPublic,
   UserRole,
 } from '../types.ts';
+import { authFetch, getFirebaseIdToken } from './firebase.ts';
 
-// Token kept exclusively in JS memory (never localStorage/sessionStorage)
-let memoryToken: string | null = null;
-
-export function setAuthToken(token: string | null): void {
-  memoryToken = token;
-}
-
-export function getAuthToken(): string | null {
-  return memoryToken;
-}
-
-async function requestJson<T>(url: string, init: RequestInit = {}): Promise<T> {
-  const headers = new Headers(init.headers);
-  if (memoryToken) {
-    headers.set('Authorization', `Bearer ${memoryToken}`);
-  }
-  if (init.body && !headers.has('Content-Type')) {
-    headers.set('Content-Type', 'application/json');
-  }
-
-  const res = await fetch(url, { ...init, headers });
+async function parseJsonResponse<T>(res: Response): Promise<T> {
   const data = (await res.json().catch(() => ({}))) as { error?: string } & T;
   if (!res.ok) {
     throw new Error(data.error || `Error de solicitud (${res.status})`);
@@ -39,8 +20,26 @@ async function requestJson<T>(url: string, init: RequestInit = {}): Promise<T> {
   return data;
 }
 
+async function requestPublicJson<T>(url: string, init: RequestInit = {}): Promise<T> {
+  const headers = new Headers(init.headers);
+  if (init.body && !headers.has('Content-Type')) {
+    headers.set('Content-Type', 'application/json');
+  }
+  const optionalToken = await getFirebaseIdToken().catch(() => null);
+  if (optionalToken && !headers.has('Authorization')) {
+    headers.set('Authorization', `Bearer ${optionalToken}`);
+  }
+  const res = await fetch(url, { ...init, headers });
+  return parseJsonResponse<T>(res);
+}
+
+async function requestProtectedJson<T>(url: string, init: RequestInit = {}): Promise<T> {
+  const res = await authFetch(url, init);
+  return parseJsonResponse<T>(res);
+}
+
 export const api = {
-  getContent: () => requestJson<PublicContentPayload>('/api/content'),
+  getContent: () => requestPublicJson<PublicContentPayload>('/api/content'),
 
   submitLead: (payload: {
     name: string;
@@ -52,97 +51,80 @@ export const api = {
     planType: string;
     message: string;
   }) =>
-    requestJson<{ ok: boolean; id: string; message: string }>('/api/leads', {
+    requestPublicJson<{ ok: boolean; id: string; message: string }>('/api/leads', {
       method: 'POST',
       body: JSON.stringify(payload),
     }),
 
   sendChat: (message: string, history: { role: 'user' | 'model'; text: string }[]) =>
-    requestJson<{ reply: string }>('/api/chat', {
+    requestPublicJson<{ reply: string }>('/api/chat', {
       method: 'POST',
       body: JSON.stringify({ message, history }),
     }),
 
-  getAdminStatus: () =>
-    requestJson<{ needsInitialSetup: boolean; envConfigured: boolean; hasAdmin: boolean }>(
-      '/api/auth/admin-status',
-    ),
+  getMe: () => requestProtectedJson<{ user: UserPublic; myLeads: Lead[] }>('/api/auth/me'),
 
-  bootstrapAdmin: (payload: { name: string; email: string; password: string }) =>
-    requestJson<{ token: string; user: UserPublic }>('/api/auth/admin-bootstrap', {
-      method: 'POST',
+  updateProfile: (payload: { name: string; company: string }) =>
+    requestProtectedJson<{ user: UserPublic }>('/api/auth/profile', {
+      method: 'PATCH',
       body: JSON.stringify(payload),
     }),
 
-  register: (payload: { name: string; email: string; company: string; password: string }) =>
-    requestJson<{ token: string; user: UserPublic }>('/api/auth/register', {
-      method: 'POST',
-      body: JSON.stringify(payload),
-    }),
-
-  login: (payload: { email: string; password: string }) =>
-    requestJson<{ token: string; user: UserPublic }>('/api/auth/login', {
-      method: 'POST',
-      body: JSON.stringify(payload),
-    }),
-
-  getMe: () => requestJson<{ user: UserPublic; myLeads: Lead[] }>('/api/auth/me'),
-
-  getAdminOverview: () => requestJson<AdminOverviewPayload>('/api/admin/overview'),
+  getAdminOverview: () => requestProtectedJson<AdminOverviewPayload>('/api/admin/overview'),
 
   updateLead: (id: string, payload: { status?: LeadStatus; notes?: string }) =>
-    requestJson<{ lead: Lead }>(`/api/admin/leads/${encodeURIComponent(id)}`, {
+    requestProtectedJson<{ lead: Lead }>(`/api/admin/leads/${encodeURIComponent(id)}`, {
       method: 'PATCH',
       body: JSON.stringify(payload),
     }),
 
   deleteLead: (id: string) =>
-    requestJson<{ ok: boolean }>(`/api/admin/leads/${encodeURIComponent(id)}`, {
+    requestProtectedJson<{ ok: boolean }>(`/api/admin/leads/${encodeURIComponent(id)}`, {
       method: 'DELETE',
     }),
 
   createPost: (payload: Omit<BlogPost, 'id' | 'slug' | 'publishedAt'>) =>
-    requestJson<{ post: BlogPost }>('/api/admin/posts', {
+    requestProtectedJson<{ post: BlogPost }>('/api/admin/posts', {
       method: 'POST',
       body: JSON.stringify(payload),
     }),
 
   updatePost: (id: string, payload: Partial<BlogPost>) =>
-    requestJson<{ post: BlogPost }>(`/api/admin/posts/${encodeURIComponent(id)}`, {
+    requestProtectedJson<{ post: BlogPost }>(`/api/admin/posts/${encodeURIComponent(id)}`, {
       method: 'PUT',
       body: JSON.stringify(payload),
     }),
 
   deletePost: (id: string) =>
-    requestJson<{ ok: boolean }>(`/api/admin/posts/${encodeURIComponent(id)}`, {
+    requestProtectedJson<{ ok: boolean }>(`/api/admin/posts/${encodeURIComponent(id)}`, {
       method: 'DELETE',
     }),
 
   createCase: (payload: Omit<PortfolioCase, 'id'>) =>
-    requestJson<{ caseItem: PortfolioCase }>('/api/admin/cases', {
+    requestProtectedJson<{ caseItem: PortfolioCase }>('/api/admin/cases', {
       method: 'POST',
       body: JSON.stringify(payload),
     }),
 
   deleteCase: (id: string) =>
-    requestJson<{ ok: boolean }>(`/api/admin/cases/${encodeURIComponent(id)}`, {
+    requestProtectedJson<{ ok: boolean }>(`/api/admin/cases/${encodeURIComponent(id)}`, {
       method: 'DELETE',
     }),
 
   updateUserRole: (id: string, role: UserRole) =>
-    requestJson<{ user: UserPublic }>(`/api/admin/users/${encodeURIComponent(id)}/role`, {
+    requestProtectedJson<{ user: UserPublic }>(`/api/admin/users/${encodeURIComponent(id)}/role`, {
       method: 'PATCH',
       body: JSON.stringify({ role }),
     }),
 
   updateSettings: (payload: Partial<AgencySettings>) =>
-    requestJson<{ settings: AgencySettings }>('/api/admin/settings', {
+    requestProtectedJson<{ settings: AgencySettings }>('/api/admin/settings', {
       method: 'PUT',
       body: JSON.stringify(payload),
     }),
 
   updateMetrics: (serviceMetrics: AgencyAnalytics['serviceMetrics']) =>
-    requestJson<{ analytics: AgencyAnalytics }>('/api/admin/metrics', {
+    requestProtectedJson<{ analytics: AgencyAnalytics }>('/api/admin/metrics', {
       method: 'PUT',
       body: JSON.stringify({ serviceMetrics }),
     }),
@@ -152,7 +134,7 @@ export const api = {
     customerName?: string;
     customerEmail?: string;
   }) =>
-    requestJson<{ mode: 'api' | 'link'; checkoutUrl: string; checkoutId?: string }>(
+    requestPublicJson<{ mode: 'api' | 'link'; checkoutUrl: string; checkoutId?: string }>(
       '/api/payments/polar/checkout',
       {
         method: 'POST',
@@ -161,7 +143,7 @@ export const api = {
     ),
 
   getPolarCheckoutStatus: (checkoutId: string) =>
-    requestJson<{
+    requestPublicJson<{
       status: string;
       amountCents?: number;
       currency?: string;

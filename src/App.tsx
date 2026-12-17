@@ -11,7 +11,9 @@ import { Navbar } from './components/Navbar.tsx';
 import { PortalView } from './components/PortalView.tsx';
 import { PortfolioSection } from './components/PortfolioSection.tsx';
 import { ServicesSection } from './components/ServicesSection.tsx';
+import { onAuthStateChanged } from 'firebase/auth';
 import { api } from './lib/api.ts';
+import { auth } from './lib/firebase.ts';
 import { DEFAULT_PUBLIC_CONTENT } from './data/lumaStatic.ts';
 import type { PublicContentPayload, UserPublic } from './types.ts';
 
@@ -44,6 +46,20 @@ export default function App() {
   useEffect(() => {
     void fetchPublicContent();
   }, [fetchPublicContent]);
+
+  useEffect(() => {
+    const unsubscribe = onAuthStateChanged(auth, (fbUser) => {
+      if (!fbUser) {
+        setCurrentUser(null);
+        return;
+      }
+      api
+        .getMe()
+        .then((res) => setCurrentUser(res.user))
+        .catch(() => undefined);
+    });
+    return () => unsubscribe();
+  }, []);
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);

@@ -90,11 +90,20 @@ function isTransientHighDemand(parsed: ParsedUpstreamError): boolean {
 }
 
 function getGeminiClient(): GoogleGenAI {
-  const apiKey = process.env.GEMINI_API_KEY?.trim();
-  if (!apiKey || apiKey === 'MY_GEMINI_API_KEY') {
+  const candidates = [
+    process.env.GEMINI_API_KEY,
+    process.env.GOOGLE_API_KEY,
+    process.env.GOOGLE_GENERATIVE_AI_API_KEY,
+  ];
+  const apiKey =
+    candidates
+      .map((val) => val?.trim() ?? '')
+      .find((val) => val.length > 0 && val !== 'MY_GEMINI_API_KEY') ?? '';
+
+  if (!apiKey) {
     throw new GeminiServiceError(
       503,
-      'El servicio de asistente IA requiere configurar GEMINI_API_KEY en Settings > Secrets.',
+      'El servicio de asistente IA requiere configurar GEMINI_API_KEY en Settings > Secrets (o en las variables de entorno de tu servidor).',
     );
   }
   return new GoogleGenAI({

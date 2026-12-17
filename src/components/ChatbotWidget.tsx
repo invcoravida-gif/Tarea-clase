@@ -149,7 +149,7 @@ export function ChatbotWidget({ whatsappNumber = '', onGoToContact }: ChatbotWid
                       Reintentar
                     </button>
                   )}
-                  {isEndpointUnavailable && cleanWhatsapp && lastFailedPrompt && (
+                  {cleanWhatsapp && lastFailedPrompt && (
                     <a
                       href={`https://wa.me/${cleanWhatsapp}?text=${encodeURIComponent(
                         `Hola Luma Marketing, tengo esta consulta: ${lastFailedPrompt}`,
@@ -162,7 +162,7 @@ export function ChatbotWidget({ whatsappNumber = '', onGoToContact }: ChatbotWid
                       Enviar por WhatsApp
                     </a>
                   )}
-                  {isEndpointUnavailable && (
+                  {(isEndpointUnavailable || errorMsg) && (
                     <button
                       type="button"
                       onClick={() => {

@@ -478,7 +478,7 @@ export const DEFAULT_PUBLIC_CONTENT: PublicContentPayload = {
   },
   settings: {
     whatsappNumber: '573106063653',
-    contactEmail: 'contacto@lumamarketing.example',
+    contactEmail: 'invcoravida@gmail.com',
     contactPhone: '+55 (11) 4000-0000',
     headquarters:
       'São Paulo · Capital e interior (Campinas, Sorocaba, Ribeirão Preto, São José dos Campos, Santo André y Santos)',
